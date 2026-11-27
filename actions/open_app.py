@@ -371,6 +371,7 @@ def open_app(parameters=None, response=None, player=None,
 # ── Tool declaration (auto-discovered by core/action_loader.py) ──────────────
 TOOL = {
     "name": "open_app",
+    "brief": "Open an application the user explicitly asks to launch; name it in app_name. Use browser_control for websites.",
     "description": (
         "Opens an application on this computer. Use whenever the user asks to "
         "open, launch or start any app or program. Put the application's name "

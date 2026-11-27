@@ -68,6 +68,8 @@ PRESETS: dict[str, str] = {
     "Cerebras":             "https://api.cerebras.ai/v1",
     "MiniMax":              "https://api.minimax.io/v1",
     "Google Gemini":        "https://generativelanguage.googleapis.com/v1beta/openai",
+    "NVIDIA NIM":           "https://integrate.api.nvidia.com/v1",
+    "TINT local":            "http://127.0.0.1:9931/v1",
 }
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -107,6 +109,10 @@ PRESETS: dict[str, str] = {
 # not show, and taking tools away from a capable model would be a loss for no
 # gain. Anybody can change or clear it under MORE.
 _LOCAL_BUDGET = {"max_tools": "14", "max_tool_chars": "12000"}
+_TINT_LOCAL_TOOLS = (
+    "open_app", "reminder", "save_memory", "recall_memory",
+    "computer_control", "computer_settings", "weather_report", "file_controller",
+)
 
 # What every entry resets when it is picked. All of these share ONE stored
 # config, so without it the model name from the last service carried over —
@@ -131,10 +137,21 @@ CATALOG = (
     {"id": "jan",        "label": "Jan",
      "note": "on this computer · free", "local": True,
      "values": {"base_url": PRESETS["Jan"], **_LOCAL}},
+    {"id": "tintlocal",  "label": "TINT local · Qwen",
+     "note": "on this computer · llama.cpp", "local": True,
+     "values": {"base_url": PRESETS["TINT local"], "max_tools": "8",
+                "max_tool_chars": "7500",
+                "model": "tint-local", "disable_thinking": "1",
+                "max_tokens": "96", "require_tool_call": "1"}},
     {"id": "gemini",     "label": "Google Gemini",
-     "note": "cloud · leave the key empty to use your Gemini key", "local": False,
+     "note": "cloud · Gemini API key", "local": False,
+     "api_key_hint": "Paste Gemini API key from Google AI Studio",
      "values": {"base_url": PRESETS["Google Gemini"], **_CLOUD,
-                "model": "gemini-3.5-flash"}},
+                "model": ""}},
+    {"id": "nvidia",     "label": "NVIDIA NIM",
+     "note": "cloud · needs NVIDIA API key", "local": False,
+     "api_key_hint": "Paste NVIDIA NIM API key",
+     "values": {"base_url": PRESETS["NVIDIA NIM"], **_CLOUD}},
     {"id": "minimax",    "label": "MiniMax",
      "note": "cloud · needs a key", "local": False,
      "values": {"base_url": PRESETS["MiniMax"], **_CLOUD,
@@ -156,6 +173,7 @@ CATALOG = (
      "values": {"base_url": PRESETS["xAI"], **_CLOUD}},
     {"id": "openrouter", "label": "OpenRouter",
      "note": "cloud · many models behind one key", "local": False,
+     "api_key_hint": "Paste OpenRouter API key",
      "values": {"base_url": PRESETS["OpenRouter"], **_CLOUD}},
     {"id": "together",   "label": "Together",
      "note": "cloud · needs a key", "local": False,
@@ -359,6 +377,11 @@ class OpenAICompatLLM:
         self._httpx = httpx
         self.base = _normalise(cfg.get("base_url") or "")
         self.model = (cfg.get("model") or "").strip()
+        self.disable_thinking = str(cfg.get("disable_thinking") or "").lower() in (
+            "1", "true", "yes", "on")
+        self.require_tool_call = str(cfg.get("require_tool_call") or "").lower() in (
+            "1", "true", "yes", "on")
+        self.max_tokens = _int_or(cfg.get("max_tokens"), None)
         self.key = (cfg.get("api_key") or "").strip()
         if not self.key and "generativelanguage.googleapis.com" in self.base:
             # The Gemini entry needs no second key: the one Gemini Live already
@@ -398,6 +421,8 @@ class OpenAICompatLLM:
             "max_tools": max_tools,
             "max_tool_chars": max_chars,
         })
+        if self.disable_thinking and _is_loopback(self.base):
+            self.caps["core_tools"] = _TINT_LOCAL_TOOLS
 
         # A proxy configured for the whole machine must not be used to reach a
         # server on that same machine. On a corporate Windows or macOS setup
@@ -427,9 +452,13 @@ class OpenAICompatLLM:
                                 "stream": stream}
         if tools and self.caps["tools"]:
             body["tools"] = tools
-            body["tool_choice"] = "auto"
+            body["tool_choice"] = "required" if self.require_tool_call else "auto"
         if temperature is not None:
             body["temperature"] = temperature
+        if self.max_tokens and self.max_tokens > 0:
+            body["max_tokens"] = self.max_tokens
+        if self.disable_thinking:
+            body["chat_template_kwargs"] = {"enable_thinking": False}
         if "generativelanguage.googleapis.com" in self.base and "flash" in self.model:
             # Gemini 3 Flash models think before every answer unless told not
             # to, which is most of their wait in a spoken turn. Measured
@@ -753,6 +782,12 @@ PROVIDER = {
         Field("max_tool_chars", "Tool prompt limit", kind="number", default=0,
               required=False, advanced=True,
               hint="0 = no limit. Characters of tool descriptions sent each  turn"),
+        Field("disable_thinking", "Fast answers", kind="bool", default=False,
+              required=False, advanced=True,
+              hint="For compatible local models; skips hidden reasoning tokens"),
+        Field("max_tokens", "Reply token cap", kind="number", default=0,
+              required=False, advanced=True,
+              hint="0 = server default"),
     ),
     "caps": {"tools": True, "tool_format": "openai"},
     "factory": _make,

@@ -43,6 +43,7 @@ NO LANGUAGE LOGIC ANYWHERE IN THIS FILE
 from __future__ import annotations
 
 import asyncio
+import re
 import json
 import re
 import sys
@@ -51,6 +52,70 @@ from typing import Any, AsyncIterator, Optional
 
 from . import schema
 from .base import DEFAULT_CAPS, FunctionCall, Msg
+
+
+_TOOL_INTENTS = {
+    "open_app": ("open", "launch", "start"),
+    "reminder": ("remind me", "set a timer", "set a reminder"),
+    "save_memory": ("remember that", "remember this", "save this to memory", "remember my"),
+    "recall_memory": ("what do you remember", "what do you know about me", "recall my"),
+    "computer_control": ("click", "type", "press", "scroll", "drag", "hotkey", "take a screenshot"),
+    "computer_settings": ("set", "turn", "mute", "unmute", "increase", "decrease", "raise", "lower"),
+    "weather_report": ("weather", "forecast", "rain outside", "temperature outside"),
+    "file_controller": ("file", "folder", "rename", "move", "copy", "delete", "create"),
+    "browser_control": ("website", "web site", "webpage", "url", "navigate", "youtube"),
+    "web_search": ("search the web", "look up", "latest", "news", "current price"),
+    "screen_process": ("what is on my screen", "what's on my screen", "look at my screen", "read my screen"),
+    "system_status": ("cpu usage", "ram usage", "computer temperature", "battery level", "system status"),
+    "undo": ("undo", "revert", "reverse that"),
+    "send_message": ("send a message", "text them", "send an email", "email them"),
+}
+
+
+def _tools_for_request(text: str, tools: list | None) -> list | None:
+    """Offer only tools relevant to explicit action requests; leave Q&A lean."""
+    if not tools:
+        return tools
+    text = " ".join(str(text or "").lower().split())
+    if not text:
+        return None
+    action = r"^(?:(?:please|can you|could you|would you)\s+)*(?:{verbs})\b"
+    file_target = bool(re.search(r"\b(?:file|folder|document)\b", text))
+    browser_target = bool(re.search(r"\b(?:website|web site|webpage|url|youtube)\b", text))
+    names = set()
+    for tool in tools:
+        fn = tool.get("function", {}) if isinstance(tool, dict) else {}
+        if fn.get("name"):
+            names.add(fn["name"])
+    selected = set()
+    for name, phrases in _TOOL_INTENTS.items():
+        if name not in names:
+            continue
+        if name == "open_app":
+            if not file_target and not browser_target and re.search(
+                    action.format(verbs="open|launch|start"), text):
+                selected.add(name)
+        elif name == "save_memory":
+            if re.search(r"^(?:(?:please|can you|could you|would you)\s+)*(?:remember (?:that|this|my)|save this to memory)\b", text):
+                selected.add(name)
+        elif name == "file_controller":
+            if file_target and re.search(action.format(verbs="rename|move|copy|delete|create|open"), text):
+                selected.add(name)
+        elif name == "browser_control":
+            if browser_target and re.search(
+                    action.format(verbs="open|visit|navigate|go to|load"), text):
+                selected.add(name)
+        elif name == "computer_control":
+            if re.search(action.format(verbs="click|type|press|scroll|drag|hotkey|take|screenshot"), text):
+                selected.add(name)
+        elif name == "computer_settings":
+            if re.search(action.format(verbs="set|turn|mute|unmute|increase|decrease|raise|lower"), text) or any(
+                    q in text for q in ("what is my volume", "what's my volume", "is wi-fi", "is wifi")):
+                selected.add(name)
+        elif any(phrase in text for phrase in phrases):
+            selected.add(name)
+    # Do not expose action tools to ordinary questions; the LLM still answers.
+    return [t for t in tools if t.get("function", {}).get("name") in selected] or None
 
 # How much conversation to carry. Gemini Live compresses its own context with a
 # sliding window server-side; a stateless chat API has no such thing, so the
@@ -141,6 +206,7 @@ class PipelineEngine:
             self._read_config(config)
 
         self._history: list[dict] = []
+        self._current_user_text = ""
         self._queue: asyncio.Queue = asyncio.Queue()
         self._gen: Optional[asyncio.Task] = None
         self._closed = False
@@ -334,6 +400,7 @@ class PipelineEngine:
         # the MICROPHONE heard and nothing else, so injected text never appears
         # there. The engine matches it — the transcript is emitted where speech
         # is actually recognised, in `flush_microphone`.
+        self._current_user_text = content if isinstance(content, str) else ""
         self._history.append({"role": "user", "content": content})
         self._done_calls.clear()
         self._rounds = 0
@@ -447,7 +514,10 @@ class PipelineEngine:
         thinking = _ReasoningFilter()
         pending = ""            # visible text not yet a whole sentence
         try:
-            async for ev in self._llm.chat(self._messages(), self._tools):
+            tools = self._tools
+            if self.caps.get("core_tools"):
+                tools = _tools_for_request(self._current_user_text, tools)
+            async for ev in self._llm.chat(self._messages(), tools):
                 if ev.get("text"):
                     visible = thinking.feed(ev["text"])
                     if visible and first_word is None:

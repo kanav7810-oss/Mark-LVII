@@ -964,7 +964,7 @@ class IconButton(QPushButton):
 
 
 class ArcLogo(QWidget):
-    """The small arc-reactor mark at the left of the header."""
+    """TINT's simple monogram mark."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -975,24 +975,14 @@ class ArcLogo(QWidget):
         if not p.isActive():
             return
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        cx = cy = 17
-        g = QRadialGradient(cx, cy, 16)
-        g.setColorAt(0, with_alpha(C.PRI, 0.55))
-        g.setColorAt(1, with_alpha(C.PRI, 0.0))
-        p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QBrush(g))
-        p.drawEllipse(QPointF(cx, cy), 16, 16)
         p.setBrush(Qt.BrushStyle.NoBrush)
-        p.setPen(QPen(qcol(C.PRI), 1.6))
-        p.drawEllipse(QPointF(cx, cy), 13, 13)
-        p.setPen(QPen(blend(C.PRI, 0.7), 2.2))
-        for i in range(10):
-            a = math.radians(i * 36 + 90)
-            p.drawLine(QLineF(cx + math.cos(a) * 7.5, cy + math.sin(a) * 7.5,
-                              cx + math.cos(a) * 10.5, cy + math.sin(a) * 10.5))
-        p.setBrush(QBrush(qcol(C.WHITE)))
-        p.setPen(QPen(qcol(C.PRI), 1))
-        p.drawEllipse(QPointF(cx, cy), 4, 4)
+        p.setPen(QPen(qcol(C.BORDER_B), 1.2))
+        p.drawRoundedRect(QRectF(2, 2, 30, 30), 8, 8)
+        pen = QPen(qcol(C.PRI), 2.4)
+        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        p.setPen(pen)
+        p.drawLine(QLineF(10, 12, 24, 12))
+        p.drawLine(QLineF(17, 12, 17, 23))
         p.end()
 
 

@@ -85,8 +85,8 @@ def _read_full_config() -> dict:
 
 # Single source of truth for the release name — the window title, the header
 # badge and the readme must never disagree again.
-APP_VERSION  = "MARK LVII"
-APP_PROTOCOL = APP_VERSION.split()[-1]
+APP_VERSION  = "TINT"
+APP_PROTOCOL = "57"  # Keep existing profile/protocol identifier stable.
 
 _DEFAULT_W, _DEFAULT_H = 980, 700
 _MIN_W,     _MIN_H     = 820, 580
@@ -97,27 +97,27 @@ _OS = platform.system()  # "Windows" | "Darwin" | "Linux"
 
 
 class C:
-    BG        = "#00060a"
-    PANEL     = "#010d14"
-    PANEL2    = "#010f18"
-    BORDER    = "#0d3347"
-    BORDER_B  = "#1a5c7a"
-    BORDER_A  = "#0f4060"
-    PRI       = "#00d4ff"
-    PRI_DIM   = "#007a99"
-    PRI_GHO   = "#001f2e"
-    ACC       = "#ff6b00"
-    ACC2      = "#ffcc00"
-    GREEN     = "#00ff88"
-    GREEN_D   = "#00aa55"
-    RED       = "#ff3355"
-    MUTED_C   = "#ff3366"
-    TEXT      = "#8ffcff"
-    TEXT_DIM  = "#3a8a9a"
-    TEXT_MED  = "#5ab8cc"
-    WHITE     = "#d8f8ff"
-    DARK      = "#000d14"
-    BAR_BG    = "#011520"
+    BG        = "#151617"
+    PANEL     = "#1c1e20"
+    PANEL2    = "#222426"
+    BORDER    = "#303336"
+    BORDER_B  = "#474b4e"
+    BORDER_A  = "#3a3e40"
+    PRI       = "#b89f78"
+    PRI_DIM   = "#77674f"
+    PRI_GHO   = "#29251f"
+    ACC       = "#d3ad79"
+    ACC2      = "#e4c48a"
+    GREEN     = "#91b6a0"
+    GREEN_D   = "#607f6a"
+    RED       = "#d8877e"
+    MUTED_C   = "#a17d79"
+    TEXT      = "#d7d3cb"
+    TEXT_DIM  = "#888781"
+    TEXT_MED  = "#aaa69d"
+    WHITE     = "#f0ede6"
+    DARK      = "#191b1c"
+    BAR_BG    = "#242628"
 
 
 # Keys tied to the accent colour — status colours (ACC, GREEN, RED…) stay fixed

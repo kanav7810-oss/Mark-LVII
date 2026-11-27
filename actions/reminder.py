@@ -387,6 +387,7 @@ def _mirror_to_cloud(message: str, target_dt: datetime) -> str:
 # ── Tool declaration (auto-discovered by core/action_loader.py) ──────────────
 TOOL = {
     "name": "reminder",
+    "brief": "Set a reminder the user asks for. Provide date YYYY-MM-DD, time HH:MM, and message.",
     "description": "Sets a timed reminder using Task Scheduler.",
     "parameters": {
         "type": "OBJECT",

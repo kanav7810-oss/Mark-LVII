@@ -354,7 +354,7 @@ def _load_system_prompt() -> str:
         return PROMPT_PATH.read_text(encoding="utf-8")
     except Exception:
         return (
-            "You are JARVIS, Tony Stark's AI assistant. "
+            "You are TINT, a capable desktop assistant. "
             "Be concise, direct, and always use the provided tools to complete tasks. "
             "Never simulate or guess results — always call the appropriate tool."
         )
@@ -469,12 +469,12 @@ TOOL_DECLARATIONS = [
     },
     {
         "name": "save_memory",
+        "brief": "Save a fact locally only when the user explicitly asks you to remember it.",
         "description": (
-            "Save an important personal fact about the user to long-term memory. "
-            "Call this silently whenever the user reveals something worth remembering: "
-            "name, age, city, job, preferences, hobbies, relationships, projects, or future plans. "
-            "Do NOT call for: weather, reminders, searches, or one-time commands. "
-            "Do NOT announce that you are saving — just call it silently. "
+            "Save a fact to local long-term memory ONLY when the user explicitly asks you to remember it. "
+            "Do not save every personal detail, guesses, or one-time requests. "
+            "Do NOT call for weather, reminders, searches, or one-time commands. "
+            "Confirm briefly after the memory tool succeeds. "
             "Values must be in English regardless of the conversation language."
         ),
         "parameters": {
@@ -843,8 +843,10 @@ class JarvisLive:
             self._wake_enabled = True
             save_wake_word_enabled(True)
             if not self._ensure_wake_detector():
+                self._awake = False
+                self.ui.set_state("SLEEPING")
                 self.ui.write_log("SYS: Wake word is on, but the detector could not start — "
-                                  "listening normally.")
+                                  "microphone stays gated.")
                 return "enabled"
             self.sleep(reason="wake word enabled")
             return "enabled"
@@ -1379,10 +1381,10 @@ class JarvisLive:
         # Load customization from config
         try:
             _cfg = json.loads(open(API_CONFIG_PATH, encoding="utf-8").read())
-            self._asst_name = (_cfg.get("assistant_name") or "JARVIS").strip()
+            self._asst_name = (_cfg.get("assistant_name") or "TINT").strip()
             _user_name = (_cfg.get("user_name") or "").strip()
         except Exception:
-            self._asst_name = "JARVIS"
+            self._asst_name = "TINT"
             _user_name = ""
 
         memory     = load_memory()
@@ -1401,18 +1403,11 @@ class JarvisLive:
         # Address form is a property of the language being spoken, so it is
         # stated as a principle rather than a two-language lookup — the model
         # already knows the respectful register of whatever language it is in.
-        _addr = (f"ADDRESS: Always call the user '{_user_name}'."
-                 if _user_name
-                 else 'ADDRESS: Address the user with the ordinary respectful form '
-                      'for a superior in the language you are currently speaking — '
-                      '"sir" in English, its everyday equivalent in any other '
-                      'language. Never an archaic or aristocratic form, and never '
-                      'the form from a different language than the one you are '
-                      'speaking in this sentence.')
+        _addr = (f"Address the user as '{_user_name}' only when natural."
+                 if _user_name else "Do not use honorifics or repeat the user's name.")
         identity_ctx = (
             f"[IDENTITY]\n"
-            f"Your name is {self._asst_name}. "
-            f"Always refer to yourself as {self._asst_name}.\n"
+            f"Your name is {self._asst_name}. Do not announce your name in each reply.\n"
             f"{_addr}\n\n"
         )
 
@@ -1450,12 +1445,26 @@ class JarvisLive:
                 print(f"[JARVIS] {len(_blocked)} tool(s) withheld — "
                       f"this engine cannot serve them")
 
+        if self._engine_caps is not None:
+            from providers import schema as _tool_schema
+            _caps = self._engine_caps
+            _all_decls = _tool_schema.budget(
+                _all_decls,
+                max_tools=_caps.get("max_tools"),
+                max_chars=_caps.get("max_tool_chars"),
+                core_names=_caps.get("core_tools", _tool_schema.CORE_TOOLS),
+            )
+
         _names = {(d.get("name") if isinstance(d, dict) else getattr(d, "name", ""))
                   for d in _all_decls}
         sys_prompt = _render_prompt(sys_prompt, {
             "assistant_name": self._asst_name,
             "platform": f"{_platform.system()} {_platform.release()}".strip(),
-            "capabilities": _describe_tools(_all_decls),
+            "capabilities": (
+                "\n".join(f"- {d.get('name', '')}" for d in _all_decls)
+                if self._engine_caps is not None and _all_decls
+                else _describe_tools(_all_decls)
+            ),
             "limits": _describe_limits(
                 has_vision="screen_process" in _names,
                 has_mic=True,
@@ -2811,18 +2820,15 @@ class JarvisLive:
                         self.ui.write_log("SYS: Reconnected — conversation restored.")
 
                     # Wake word: if enabled, come up ASLEEP (mic gated, silent)
-                    # until the user says "Hey Jarvis" or taps wake in the UI.
+                    # until the user claps twice, then says "Hey TINT".
                     #
                     # Only on the FIRST connect of a run. A reconnect — a dropped
                     # network, the server rotating the connection — used to put an
                     # assistant the user was talking to back to sleep mid-sentence.
                     #
-                    # And never asleep with nothing listening. When the detector
-                    # could not start (the package missing for the Python this
-                    # launch used, a model that will not load), the assistant used
-                    # to sleep for good and only a button could wake it — which
-                    # reads exactly as "the wake word stopped working after a
-                    # restart". It stays awake now and says why.
+                    # Fail closed: if local wake cannot start, do not stream the
+                    # room to a model or answer unrelated speech. Controls show
+                    # a setup action for the missing local package/model.
                     first_connect = not getattr(self, "_connected_once", False)
                     self._connected_once = True
                     wake_ok = False
@@ -2831,16 +2837,16 @@ class JarvisLive:
                         wake_ok = await asyncio.to_thread(self._ensure_wake_detector)
                         if not wake_ok:
                             self.ui.write_log(
-                                "SYS: Wake word could not start — listening normally instead. "
-                                "Turn WAKE WORD off and on in CONTROLS to set it up again.")
-                    if self._wake_enabled and wake_ok and (first_connect or not self._awake):
+                                "SYS: Local wake is not ready. Mic stays gated; open CONTROLS "
+                                "and install wake support.")
+                    if self._wake_enabled and (first_connect or not self._awake or not wake_ok):
                         self._awake = False
                         self.ui.set_state("SLEEPING")
-                        self.ui.write_log("SYS: JARVIS online — sleeping. Say 'Hey Jarvis' to wake me.")
+                        self.ui.write_log("SYS: TINT ready — clap twice, then say Hey TINT.")
                     else:
                         self._awake = True
                         self.ui.set_state("LISTENING")
-                        self.ui.write_log("SYS: JARVIS online.")
+                        self.ui.write_log("SYS: TINT ready.")
 
                     # What this machine will not permit, said once, on screen.
                     #

@@ -48,7 +48,7 @@ except Exception:      # pragma: no cover — the classic core still draws
 
 
 class HudCanvas(QWidget):
-    def __init__(self, face_path: str, assistant_name: str = "J.A.R.V.I.S", parent=None):
+    def __init__(self, face_path: str, assistant_name: str = "TINT", parent=None):
         super().__init__(parent)
         self.setAttribute(Qt.WidgetAttribute.WA_OpaquePaintEvent)
         self.setMinimumSize(300, 300)
@@ -336,6 +336,29 @@ class HudCanvas(QWidget):
         # starts talking. Same lesson the head's sway taught.
         self._core_phase += min(0.10, max(0.0, dt))
 
+        if self.hud_style == "quiet":
+            p.setPen(QPen(qcol(C.TEXT_DIM), 1))
+            p.drawLine(QLineF(W * 0.24, H * 0.31, W * 0.76, H * 0.31))
+            p.setPen(QPen(qcol(C.WHITE)))
+            p.setFont(px_font(min(38, max(25, fw * 0.06)), QFont.Weight.Light, spacing=6))
+            p.drawText(QRectF(0, H * 0.34, W, 72), Qt.AlignmentFlag.AlignCenter,
+                       self._assistant_name or "TINT")
+            if self.muted:
+                txt, col = "MICROPHONE MUTED", qcol(C.MUTED_C)
+            elif self.speaking:
+                txt, col = "SPEAKING", qcol(C.ACC)
+            elif self.state in ("THINKING", "PROCESSING"):
+                txt, col = "WORKING", qcol(C.ACC2)
+            elif self.state == "LISTENING":
+                txt, col = "LISTENING", qcol(C.GREEN)
+            else:
+                txt, col = str(self.state), qcol(C.TEXT_DIM)
+            p.setPen(QPen(col))
+            p.setFont(px_font(10, QFont.Weight.Medium, spacing=2.2))
+            p.drawText(QRectF(0, H * 0.49, W, 30), Qt.AlignmentFlag.AlignCenter, txt)
+            p.end()
+            return
+
         if self._avatar is not None and self.hud_style == "face":
             self._avatar.step(dt, amp, speaking=self.speaking,
                               muted=self.muted, state=self.state,
@@ -596,11 +619,14 @@ class HudCanvas(QWidget):
 
         # The backdrop is one cached pixmap, rebuilt only when the size or the
         # theme changes — so live re-theming still repaints it.
-        key = (W, H, C.PRI, C.BG, C.WHITE)
-        if self._grid_cache is None or self._grid_key != key:
-            self._grid_cache = self._make_grid(W, H)
-            self._grid_key = key
-        p.drawPixmap(0, 0, self._grid_cache)
+        if self.hud_style == "quiet":
+            p.fillRect(self.rect(), qcol(C.BG))
+        else:
+            key = (W, H, C.PRI, C.BG, C.WHITE)
+            if self._grid_cache is None or self._grid_key != key:
+                self._grid_cache = self._make_grid(W, H)
+                self._grid_key = key
+            p.drawPixmap(0, 0, self._grid_cache)
 
         cx, cy = W / 2, H / 2
         fw = min(W, H)

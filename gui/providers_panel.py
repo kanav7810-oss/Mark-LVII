@@ -722,7 +722,8 @@ class ProvidersOverlay(_HudOverlay):
             # refuse every request without one.
             if f.key == "api_key" and entry.get("local") is False:
                 f = replace(f, required=True,
-                            hint=f"Needed — create one in your {entry['label']} account")
+                            hint=entry.get("api_key_hint")
+                            or f"Needed — create one in your {entry['label']} account")
             if f.key == "backend":
                 carried[f.key] = (self._line(
                     str(entry.get("values", {}).get("backend")

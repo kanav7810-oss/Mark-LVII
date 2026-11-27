@@ -424,6 +424,38 @@ def test_schema():
                               {"open_app"}) is None)
 
 
+def test_request_scoped_tools():
+    from providers.engine_pipeline import _tools_for_request
+
+    tools = [{"type": "function", "function": {"name": name}}
+             for name in ("open_app", "reminder", "save_memory",
+                          "weather_report", "computer_control")]
+    check("simple question sends no tool schemas",
+          _tools_for_request("What is 2 plus 2?", tools) is None)
+    check("open-source question does not launch an app",
+          _tools_for_request("What is an open source model?", tools) is None)
+    check("file question does not run a file action",
+          _tools_for_request("What file types does this support?", tools) is None)
+    check("explicit app request gets only app tool",
+          [t["function"]["name"] for t in
+           _tools_for_request("Please open Calculator.", tools)] == ["open_app"])
+    check("explicit reminder gets only reminder tool",
+          [t["function"]["name"] for t in
+           _tools_for_request("Remind me in ten minutes to stretch.", tools)] == ["reminder"])
+    check("explicit memory request gets only memory tool",
+          [t["function"]["name"] for t in
+           _tools_for_request("Remember that I prefer concise answers.", tools)] == ["save_memory"])
+    check("live weather question gets weather tool",
+          [t["function"]["name"] for t in
+           _tools_for_request("What is the weather outside?", tools)] == ["weather_report"])
+    check("room temperature does not invent a sensor call",
+          _tools_for_request("What is the temperature in my room?", tools) is None)
+    check("opening a website gets browser tool only",
+          [t["function"]["name"] for t in
+           _tools_for_request("Open YouTube.", tools + [{"type": "function", "function": {"name": "browser_control"}}])]
+          == ["browser_control"])
+
+
 def test_audio():
     import numpy as np
 
@@ -916,6 +948,32 @@ def test_local_models_get_a_smaller_prompt():
     check("no cloud preset is limited",
           cloud and not any(e["values"].get("max_tools") for e in cloud))
 
+    from providers.llm_openai import OpenAICompatLLM
+    tint = next(e for e in CATALOG if e["id"] == "tintlocal")
+    local_llm = OpenAICompatLLM(tint["values"])
+    body = local_llm._body([], [], False, 0.1)
+    check("TINT's Qwen preset disables hidden reasoning",
+          body.get("chat_template_kwargs") == {"enable_thinking": False},
+          str(body.get("chat_template_kwargs")))
+    check("TINT's Qwen preset caps reply length", body.get("max_tokens") == 96,
+          str(body.get("max_tokens")))
+    tool_body = local_llm._body([], [{"type": "function",
+                                      "function": {"name": "open_app"}}],
+                                False, 0.1)
+    check("TINT's explicit action requests require a tool call",
+          tool_body.get("tool_choice") == "required"
+          and local_llm.require_tool_call)
+    check("TINT's Qwen preset offers a smaller core tool set",
+          local_llm.caps["max_tools"] == 8
+          and local_llm.caps["max_tool_chars"] == 7500
+          and {"open_app", "reminder", "save_memory", "computer_control"}
+          <= set(local_llm.caps["core_tools"]), str(local_llm.caps))
+
+    keys = {e["id"]: e for e in CATALOG}
+    check("Gemini, NVIDIA and OpenRouter have separate key placeholders",
+          all(keys[name].get("api_key_hint") for name in
+              ("gemini", "nvidia", "openrouter")))
+
     decls = Cfg.tools[0]["function_declarations"] * 12
     full = schema.payload_size(decls)
     cut = schema.payload_size(schema.budget(decls, 14, 12000))
@@ -1082,6 +1140,7 @@ async def main() -> int:
     await test_full_stack_over_http()
     test_vision_is_asked_not_guessed()
     test_schema()
+    test_request_scoped_tools()
     test_audio()
     await test_failures_name_the_part()
     test_addresses()
