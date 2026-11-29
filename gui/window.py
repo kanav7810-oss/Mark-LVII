@@ -1204,6 +1204,20 @@ class MainWindow(QMainWindow):
         clock_col.addWidget(self._date_lbl)
         lay.addLayout(clock_col)
         lay.addSpacing(4)
+        self._provider_btn = QPushButton("GEMINI LIVE  ▾")
+        self._provider_btn.setFixedHeight(30)
+        self._provider_btn.setMinimumWidth(132)
+        self._provider_btn.setToolTip("Choose conversation provider or local model")
+        self._provider_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._provider_btn.setStyleSheet(f"""
+            QPushButton {{ background: {C.PANEL}; color: {C.TEXT};
+                border: 1px solid {C.BORDER_B}; border-radius: 8px;
+                padding: 0 10px; font-weight: 600; }}
+            QPushButton:hover {{ background: {C.PRI_GHO}; border-color: {C.PRI}; }}
+        """)
+        self._provider_btn.clicked.connect(self._open_providers)
+        lay.addWidget(self._provider_btn)
+        lay.addSpacing(4)
         self._fs_btn = IconButton("expand", 32)
         self._fs_btn.setToolTip("Fullscreen  [F11]")
         self._fs_btn.clicked.connect(self._toggle_fullscreen)
@@ -1235,13 +1249,20 @@ class MainWindow(QMainWindow):
     def _refresh_identity_rows(self) -> None:
         """Engine and voice, read from config — on start and whenever they change."""
         try:
-            from memory.config_manager import get_provider_mode, get_voice
+            from memory.config_manager import get_pipeline, get_provider_mode, get_voice
             mode = str(get_provider_mode() or "gemini")
-            engine = "GEMINI LIVE" if mode == "gemini" else f"LOCAL {mode.upper()}"
+            if mode == "gemini":
+                engine = "GEMINI LIVE"
+            else:
+                sid = str(get_pipeline().get("llm", "") or "")
+                selected = sid.rsplit("@", 1)[-1] if sid else "local"
+                engine = f"{selected.replace('_', ' ').upper()} MODEL"
             voice = str(get_voice() or "--").upper()
         except Exception:
             engine, voice = "GEMINI LIVE", "--"
         self._engine_label = engine
+        if hasattr(self, "_provider_btn"):
+            self._provider_btn.setText(engine + "  ▾")
         if hasattr(self, "_row_engine"):
             self._row_engine.set_value(engine, "PRI")
             self._row_voice.set_value(voice)
